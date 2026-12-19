@@ -1,0 +1,15 @@
+Subject: [PATCH] clang: advertise CCE float types on x86-64
+
+diff --git a/clang/lib/Basic/Targets/X86.h b/clang/lib/Basic/Targets/X86.h
+--- a/clang/lib/Basic/Targets/X86.h
++++ b/clang/lib/Basic/Targets/X86.h
+@@ -750,6 +750,9 @@ public:
+     Int64Type = IsX32 ? SignedLongLong : SignedLong;
+     RegParmMax = 6;
+ 
++    // Match the CCE editor types available on AArch64.
++    HasCceFloat8Types = true;
++
+     resetDataLayout();
+ 
+     // Use fpret only for long double.

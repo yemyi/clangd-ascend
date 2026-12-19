@@ -16,6 +16,12 @@ LLVM_REPO="https://github.com/llvm/llvm-project.git"
 LLVM_DIR=""
 BUILD_DIR=""
 JOBS=$(nproc)
+# LLVM's larger C++ translation units can use over a GiB each, especially
+# with GCC. WSL may expose every logical CPU but only a fraction of host RAM.
+if [[ -r /proc/meminfo ]]; then
+    MEMORY_JOBS=$(awk '/MemTotal:/ {print int($2 / 1572864) + 1}' /proc/meminfo)
+    if (( MEMORY_JOBS < JOBS )); then JOBS=$MEMORY_JOBS; fi
+fi
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -29,8 +35,19 @@ done
 [[ -z "$LLVM_DIR" ]] && LLVM_DIR="${PROJECT_DIR}/llvm-project"
 [[ -z "$BUILD_DIR" ]] && BUILD_DIR="${PROJECT_DIR}/build"
 
+ARCH=$(uname -m)
+case "$ARCH" in
+    x86_64) LLVM_TARGET=X86 ;;
+    aarch64) LLVM_TARGET=AArch64 ;;
+    *) echo "Unsupported host architecture: $ARCH" >&2; exit 1 ;;
+esac
+
 # ---------- 1. Clone / checkout llvm-project ----------
-if [[ ! -d "${LLVM_DIR}/.git" ]]; then
+if [[ ! -e "${LLVM_DIR}/.git" && -f "${LLVM_DIR}/llvm/CMakeLists.txt" ]]; then
+    echo "==> Using unpacked LLVM sources at ${LLVM_DIR} (expected ${LLVM_COMMIT})"
+    # Don't let git apply discover the parent repository and skip all files.
+    export GIT_CEILING_DIRECTORIES="$(cd "$LLVM_DIR/.." && pwd)"
+elif [[ ! -e "${LLVM_DIR}/.git" ]]; then
     echo "==> Cloning llvm-project (shallow) at ${LLVM_COMMIT}..."
     git clone --depth 1 "$LLVM_REPO" "$LLVM_DIR" --no-checkout
     git -C "$LLVM_DIR" fetch --depth 1 origin "$LLVM_COMMIT"
@@ -62,7 +79,7 @@ done
 
 # ---------- 3. Configure ----------
 echo "==> Configuring build..."
-HOST_TRIPLE=$(gcc -dumpmachine 2>/dev/null || echo "aarch64-unknown-linux-gnu")
+HOST_TRIPLE="${ARCH}-linux-gnu"
 
 CMAKE_ARGS=(
     -G Ninja
@@ -70,10 +87,10 @@ CMAKE_ARGS=(
     -B "$BUILD_DIR"
     -DCMAKE_BUILD_TYPE=Release
     -DLLVM_ENABLE_PROJECTS="clang;clang-tools-extra"
-    -DLLVM_TARGETS_TO_BUILD="AArch64"
+    -DLLVM_TARGETS_TO_BUILD="$LLVM_TARGET"
     -DLLVM_DEFAULT_TARGET_TRIPLE="${HOST_TRIPLE}"
     -DLLVM_BUILD_STATIC=ON
-    -DCMAKE_EXE_LINKER_FLAGS="-static"
+    -DLLVM_INCLUDE_TESTS=OFF
     -DLLVM_ENABLE_ZLIB=OFF
     -DLLVM_ENABLE_ZSTD=OFF
     -DLLVM_ENABLE_TERMINFO=OFF
