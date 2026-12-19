@@ -9,6 +9,22 @@
 extern __simt_callee__ void __sync_workitems();
 extern __simt_callee__ void __fence_workitems();
 extern __simt_callee__ void __fenceblock_workitems();
+extern __simt_callee__ void __nop();
+
+// NaN-propagating min/max used by the CANN 9.2 SIMT wrappers. Bisheng's
+// builtins use GNU vector types, while the wrappers expose ext_vector_type.
+using __cce_stub_f16x2 = half __attribute__((vector_size(4)));
+using __cce_stub_bf16x2 = bfloat16_t __attribute__((vector_size(4)));
+float __builtin_cce_fmaximumf(float, float);
+float __builtin_cce_fminimumf(float, float);
+half __builtin_cce_fmaximumf16(half, half);
+half __builtin_cce_fminimumf16(half, half);
+__cce_stub_f16x2 __builtin_cce_maximum_f16x2(__cce_stub_f16x2, __cce_stub_f16x2);
+__cce_stub_f16x2 __builtin_cce_minimum_f16x2(__cce_stub_f16x2, __cce_stub_f16x2);
+bfloat16_t __builtin_cce_maximum_bf16(bfloat16_t, bfloat16_t);
+bfloat16_t __builtin_cce_minimum_bf16(bfloat16_t, bfloat16_t);
+__cce_stub_bf16x2 __builtin_cce_maximum_bf16x2(__cce_stub_bf16x2, __cce_stub_bf16x2);
+__cce_stub_bf16x2 __builtin_cce_minimum_bf16x2(__cce_stub_bf16x2, __cce_stub_bf16x2);
 
 #define __cce_simt_get_BLOCKID() 0
 #define __cce_simt_get_BLOCKDIM() 0

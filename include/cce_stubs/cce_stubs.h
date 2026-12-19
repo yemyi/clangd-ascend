@@ -56,6 +56,7 @@ static inline unsigned int __CCE_RT_CONFIGURE_FUNC_NAME__(unsigned int, void*, v
 #define __simt_callee__
 #define __simt_vf__ __attribute__((noinline))
 #define __aicpu__
+#define __ccu_host__
 #define __disable_kernel_type_autoinfer__
 #define LAUNCH_BOUND(N)
 #define __launch_bounds__(N)
@@ -113,6 +114,9 @@ static inline unsigned int __CCE_RT_CONFIGURE_FUNC_NAME__(unsigned int, void*, v
 // Provide integer types before the CANN runtime headers are parsed.
 #include "stdint_stubs.h"
 #include <stddef.h>
+// Import host math declarations before CCE adds device overloads of abs,
+// sqrt and the SIMT math functions. glibc declares some of them noexcept.
+#include <cmath>
 
 // ---------- CCE compiler builtin stubs ----------
 // bisheng has ~3000 __builtin_cce_* intrinsics that are built into the compiler.
@@ -125,6 +129,12 @@ static inline unsigned int __CCE_RT_CONFIGURE_FUNC_NAME__(unsigned int, void*, v
 #include "__clang_cce_runtime_wrapper.h"
 
 using dim3 = cce::dim3;
+
+// Bisheng's mask register moves return a four-lane vector convertible to
+// the SDK's vector_bool type.
+using __cce_stub_mask = long long __attribute__((vector_size(32)));
+__cce_stub_mask movp_b16();
+__cce_stub_mask movp_b32();
 
 // The bisheng compiler makes __cce_scalar intrinsics available at global scope.
 // Since our clangd parses them as regular C++ declarations, we need this.

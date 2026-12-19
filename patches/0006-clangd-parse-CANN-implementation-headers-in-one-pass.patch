@@ -1,0 +1,22 @@
+Subject: [PATCH] clangd: parse CANN implementation headers in one pass
+
+diff --git a/clang-tools-extra/clangd/ClangdServer.cpp b/clang-tools-extra/clangd/ClangdServer.cpp
+--- a/clang-tools-extra/clangd/ClangdServer.cpp
++++ b/clang-tools-extra/clangd/ClangdServer.cpp
+@@ -1198,8 +1198,15 @@
+   // named modules. Mixing PCH and modules may cause different issues (incorrect
+   // diagnostics, crashes) due to instability of such scenario support in the
+   // clang.
++  // CANN implementation headers include their public interface, which
++  // includes the implementation again. Opening the implementation as the
++  // main file splits its #ifndef guard across the preamble boundary. Parse
++  // these headers in one pass so the preprocessor sees the complete guard.
++  const bool IsCANNImpl =
++      File.contains("/asc/impl/") &&
++      llvm::StringRef(Inputs.Contents).contains("__ASCENDC_INCLUDE_INTERNAL_HEADERS__");
+   Inputs.Opts.SkipPreambleBuild =
+-      SkipPreambleBuild ||
++      SkipPreambleBuild || IsCANNImpl ||
+       (ModulesManager && ModulesManager->hasRequiredModules(File));
+ }
+ 

@@ -1,0 +1,25 @@
+Subject: [PATCH] clang: allow CCE string literals in address-space const_cast
+
+diff --git a/clang/lib/Sema/SemaCast.cpp b/clang/lib/Sema/SemaCast.cpp
+--- a/clang/lib/Sema/SemaCast.cpp
++++ b/clang/lib/Sema/SemaCast.cpp
+@@ -2048,6 +2048,19 @@
+     return TC_NotApplicable;
+   }
+ 
++  // CCE string literals can decay into the requested address space, e.g.
++  // const_cast<__gm__ char *>("version") in the CANN debug headers.
++  // Retain the normal similarity check for the actual character types.
++  if (Self.getLangOpts().CceExt && SrcType->isPointerType() &&
++      DestType->isPointerType() &&
++      isa<StringLiteral>(SrcExpr.get()->IgnoreParenImpCasts())) {
++    LangAS AS = DestType->getPointeeType().getAddressSpace();
++    QualType CharTy = SrcType->getPointeeType();
++    if (isTargetAddressSpace(AS) && CharTy.getAddressSpace() == LangAS::Default)
++      SrcType = Self.Context.getPointerType(
++          Self.Context.getAddrSpaceQualType(CharTy, AS));
++  }
++
+   // C++ [expr.const.cast]p3:
+   //   "For two similar types T1 and T2, [...]"
+   //

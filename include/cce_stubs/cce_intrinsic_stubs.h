@@ -826,6 +826,9 @@ __cce_stub_attribute(__builtin_cce_set_fmatrix_b) void set_fmatrix_b(uint64_t co
 __cce_stub_attribute(__builtin_cce_set_fpc) void set_fpc(uint64_t config);
 // PIPE_S, ASM: SET_INTRA_BLOCKI.pipe 	#sync_id
 __cce_stub_attribute(__builtin_cce_set_intra_block) void set_intra_block(pipe_t pipe, uint8_t sync_id);
+// CANN 9.2 passes uint16_t IDs and their promoted sums. Without int these
+// are ambiguous between the immediate and register forms of the sync ops.
+__cce_stub_attribute(__builtin_cce_set_intra_block) void set_intra_block(pipe_t pipe, int sync_id);
 __cce_stub_attribute(__builtin_cce_set_intra_block) void set_intra_block(pipe_t pipe, uint64_t sync_id);
 // PIPE_S, ASM: MOV		L0_SET_VALUE, config
 __cce_stub_attribute(__builtin_cce_set_l0_set_value_bf16) void set_l0_set_value_bf16(bfloat16_t config);
@@ -982,9 +985,11 @@ __cce_stub_attribute(__builtin_cce_wait_flag) void wait_flag(pipe_t pipe, pipe_t
 __cce_stub_attribute(__builtin_cce_wait_flag) void wait_flag(pipe_t pipe, pipe_t tpipe, uint64_t pipeID);
 // PIPE_S, ASM: WAIT_FLAG_DEVI.pipe 	#flagID
 __cce_stub_attribute(__builtin_cce_wait_flag_dev) void wait_flag_dev(pipe_t pipe, uint8_t flagID);
+__cce_stub_attribute(__builtin_cce_wait_flag_dev) void wait_flag_dev(pipe_t pipe, int flagID);
 __cce_stub_attribute(__builtin_cce_wait_flag_dev) void wait_flag_dev(pipe_t pipe, int64_t flagID);
 // PIPE_S, ASM: WAIT_INTRA_BLOCKI.pipe 	#sync_id
 __cce_stub_attribute(__builtin_cce_wait_intra_block) void wait_intra_block(pipe_t pipe, uint8_t sync_id);
+__cce_stub_attribute(__builtin_cce_wait_intra_block) void wait_intra_block(pipe_t pipe, int sync_id);
 __cce_stub_attribute(__builtin_cce_wait_intra_block) void wait_intra_block(pipe_t pipe, uint64_t sync_id);
 } // namespace __cce_scalar
 
