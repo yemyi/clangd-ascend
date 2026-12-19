@@ -6,7 +6,8 @@ set -euo pipefail
 
 INSTALL_DIR="${HOME}/.ascend-clangd"
 PACKAGE=""
-CANN_PATH="/usr/local/Ascend/cann"
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+CONFIG_ARGS=()
 USER_MODE=false
 
 # Parse arguments
@@ -22,7 +23,8 @@ while [[ $# -gt 0 ]]; do
             shift
             ;;
         --cann-path)
-            CANN_PATH="$2"
+            [[ $# -ge 2 && -n "$2" ]] || { echo "ERROR: --cann-path requires a path" >&2; exit 1; }
+            CONFIG_ARGS+=(--cann-path "$2")
             shift 2
             ;;
         *)
@@ -33,27 +35,15 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
-# Detect architecture
-ARCH=$(uname -m)
-if [[ "$ARCH" != "aarch64" ]]; then
-    echo "ERROR: only aarch64 is supported (detected: $ARCH)"
-    exit 1
-fi
-
 # ---------- validate and install ----------
 if [[ ! -f "$PACKAGE" ]]; then
     echo "ERROR: pass --package <archive>; build a package with scripts/release.sh first." >&2
     exit 1
 fi
-if [[ ! -f "$CANN_PATH/tools/bisheng_compiler/lib/clang/15.0.5/include/__clang_cce_runtime_wrapper.h" ]]; then
-    echo "ERROR: local CANN frontend headers not found; set --cann-path." >&2
-    exit 1
-fi
-
 STAGING=$(mktemp -d /tmp/ascend-clangd-install-XXXXXX)
 trap 'rm -rf "$STAGING"' EXIT
 tar xzf "$PACKAGE" -C "$STAGING"
-for f in bin/clangd include/cce_stubs/cce_stubs.h include/cce_stubs/cce_intrinsic_stubs.h; do
+for f in bin/clangd include/cce_stubs/{cce_stubs,cce_builtin_stubs,cce_intrinsic_stubs,cce_simt_stubs,stdint_stubs}.h; do
     if [[ ! -f "$STAGING/$f" ]]; then
         echo "ERROR: package is missing $f" >&2
         exit 1
@@ -63,6 +53,23 @@ if [[ -d "$STAGING/include/cce_stubs/cce" ]]; then
     echo "ERROR: this package contains an obsolete bundled CANN snapshot; rebuild from oss-release." >&2
     exit 1
 fi
+# Check the ELF itself before replacing an existing installation.
+ARCH=$(uname -m)
+case "$ARCH" in
+    x86_64) MACHINE="Advanced Micro Devices X86-64" ;;
+    aarch64) MACHINE="AArch64" ;;
+    *) echo "ERROR: unsupported host architecture: $ARCH" >&2; exit 1 ;;
+esac
+if ! LC_ALL=C readelf -h "$STAGING/bin/clangd" | grep -Eq "Machine: +${MACHINE}$"; then
+    echo "ERROR: package does not contain a Linux $ARCH clangd" >&2
+    exit 1
+fi
+
+# Validate the SDK before replacing the installation. Only write editor
+# settings once the binary and its headers are in place.
+if $USER_MODE; then CONFIG_ARGS+=(--user); fi
+python3 "$SCRIPT_DIR/scripts/config.py" "${CONFIG_ARGS[@]}" --check
+
 chmod +x "$STAGING/bin/clangd"
 mkdir -p "$INSTALL_DIR"
 # Remove any SDK snapshot left by an earlier installation.
@@ -71,83 +78,12 @@ cp -af "$STAGING/." "$INSTALL_DIR/"
 sha256sum "$PACKAGE" | cut -d' ' -f1 > "$INSTALL_DIR/.sha256"
 echo "Installed to ${INSTALL_DIR}"
 
-# ---------- generate .clangd config ----------
-generate_clangd_config() {
-    local shim_path="${INSTALL_DIR}/include/cce_stubs/cce_stubs.h"
+python3 "$SCRIPT_DIR/scripts/config.py" "${CONFIG_ARGS[@]}" \
+    --clangd "$INSTALL_DIR/bin/clangd" --stubs-dir "$INSTALL_DIR/include/cce_stubs"
 
-    if $USER_MODE; then
-        cat <<EOF
-If:
-  PathMatch: [/usr/local/Ascend/.*, .*\\.asc, .*\\.ascend\\..*]
-
-EOF
-    fi
-
-    cat <<EOF
-CompileFlags:
-  CompilationDatabase: None
-  Add:
-    - -xc++
-    - -std=c++20
-    - -include
-    - ${shim_path}
-    - -I${CANN_PATH}/aarch64-linux/include
-    - -I${CANN_PATH}/aarch64-linux/asc
-    - -I${CANN_PATH}/aarch64-linux/asc/include
-    - -I${CANN_PATH}/aarch64-linux/asc/include/adv_api
-    - -I${CANN_PATH}/aarch64-linux/asc/include/basic_api
-    - -I${CANN_PATH}/aarch64-linux/asc/include/c_api
-    - -I${CANN_PATH}/aarch64-linux/asc/include/interface
-    - -I${CANN_PATH}/aarch64-linux/asc/include/micro_api
-    - -I${CANN_PATH}/aarch64-linux/asc/include/simt_api
-    - -I${CANN_PATH}/aarch64-linux/asc/include/tiling
-    - -I${CANN_PATH}/aarch64-linux/asc/include/utils
-    - -I${CANN_PATH}/aarch64-linux/asc/impl/adv_api
-    - -I${CANN_PATH}/aarch64-linux/asc/impl/basic_api
-    - -I${CANN_PATH}/aarch64-linux/asc/impl/c_api
-    - -I${CANN_PATH}/aarch64-linux/asc/impl/micro_api
-    - -I${CANN_PATH}/aarch64-linux/asc/impl/simt_api
-    - -I${CANN_PATH}/aarch64-linux/asc/impl/utils
-    - -I${CANN_PATH}/aarch64-linux/tikcpp/tikcfw
-    - -I${CANN_PATH}/aarch64-linux/tikcpp/tikcfw/lib
-    - -I${CANN_PATH}/aarch64-linux/tikcpp/tikcfw/lib/matmul
-    - -I${CANN_PATH}/aarch64-linux/tikcpp/tikcfw/impl
-    - -I${CANN_PATH}/aarch64-linux/tikcpp/tikcfw/interface
-    - -I${CANN_PATH}/aarch64-linux/asc/impl/basic_api/dav_c310/
-    - -I${CANN_PATH}/aarch64-linux/asc/impl/basic_api/dav_c310/kfc/
-    - -isystem${CANN_PATH}/tools/bisheng_compiler/lib/clang/15.0.5/include
-    - -ferror-limit=0
-    - -Wno-unknown-attributes
-    - -fms-extensions
-EOF
-}
-
-# ---------- install config ----------
 if $USER_MODE; then
-    CONFIG_DIR="${HOME}/.config/clangd"
-    mkdir -p "$CONFIG_DIR"
-    generate_clangd_config > "${CONFIG_DIR}/config.yaml"
-    echo ""
-    echo "User-wide config written to ${CONFIG_DIR}/config.yaml"
-    echo ""
-    echo "Set clangd.path in your editor:"
-    echo "  \"clangd.path\": \"${INSTALL_DIR}/bin/clangd\""
+    echo "Set your editor's clangd path to ${INSTALL_DIR}/bin/clangd"
 else
-    generate_clangd_config > .clangd
-    echo ""
-    echo "Project config written to .clangd"
-    echo ""
-    echo "Set clangd.path in .vscode/settings.json:"
-    mkdir -p .vscode
-    cat > .vscode/settings.json <<EOF
-{
-    "clangd.path": "${INSTALL_DIR}/bin/clangd",
-    "files.associations": {"*.asc": "cpp", "*.h": "cpp"},
-    "editor.semanticHighlighting.enabled": true
-}
-EOF
-    echo "  Wrote .vscode/settings.json"
-
     # Add to .gitignore
     touch .gitignore
     for entry in ".clangd" ".vscode/"; do

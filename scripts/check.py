@@ -281,9 +281,12 @@ def main():
         sys.exit(1)
 
     # Run clangd LSP check
+    try:
+        flags = compile_flags(args.cann_path, no_shim=args.no_shim)
+    except ValueError as error:
+        parser.error(str(error))
     client = LSPClient(str(args.clangd), str(Path(args.root).resolve()),
-                       file_path=file_path, flags=compile_flags(
-                           args.cann_path, no_shim=args.no_shim))
+                       file_path=file_path, flags=flags)
     client.timeout = args.timeout
     try:
         client.initialize()

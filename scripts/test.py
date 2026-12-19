@@ -5,7 +5,7 @@ import argparse
 import subprocess
 import sys
 
-from config import PROJECT_DIR, add_arguments
+from config import PROJECT_DIR, add_arguments, cann_layout
 
 
 def main():
@@ -15,8 +15,10 @@ def main():
     args = parser.parse_args()
     if not args.clangd.is_file():
         parser.error(f"clangd not found: {args.clangd}; build it or pass --clangd")
-    if not (args.cann_path / "aarch64-linux/asc").is_dir():
-        parser.error(f"CANN headers not found: {args.cann_path}; pass --cann-path")
+    try:
+        cann_layout(args.cann_path)
+    except ValueError as error:
+        parser.error(str(error))
     files = sorted(path for base in ("tests", "include/cce_stubs")
                    for path in (PROJECT_DIR / base).rglob("*")
                    if path.suffix in {".asc", ".h", ".hpp", ".c", ".cc", ".cpp", ".cxx"})
