@@ -8,33 +8,63 @@ for builtin functions.
 
 clangd-ascend 是对 AscendC 定制的 clangd，能够为 `.asc` 文件提供代码补全、诊断、跳转等功能，为算子开发提供辅助。clangd-ascend 支持大部分 AscendC 的内建类型、地址空间和内核启动语法。`include/cce_stubs/` 中的头文件提供了内建函数的声明。
 
-## Quick Start
+## 在 Linux / WSL 上使用
 
-Download LLVM and build clangd:
+支持 x86_64 和 aarch64 主机。主机架构决定 LLVM 目标和 CANN 头文件路径，
+设备端按 `dav-3510`（`__NPU_ARCH__=3510`）解析。编辑时只需要本机的
+CANN Toolkit 头文件，无需 NPU 或驱动。该工具用于编辑器语义分析，
+内建函数中有部分是模拟声明，实际编译和运行仍需使用毕昇及相应运行环境。
+
+在仓库目录中构建并验证，需要 Git、CMake、Ninja、C++ 编译器、静态链接库和 Python 3.10+。
+安装脚本使用 GNU Binutils 的 `readelf` 检查安装包架构。
 
 ```bash
-git clone https://github.com/deepseek-ai/clangd-ascend.git
-cd clangd-ascend
-./scripts/build-clangd.sh
+./scripts/build-clangd.sh       # 可用 --jobs 4 限制内存占用
+./scripts/develop.sh           # 为当前目录生成 .clangd 和 VS Code 配置
+./scripts/test.sh              # 检查示例和桩头文件的诊断、语义高亮
+python3 scripts/test_lsp.py     # 通过真实配置检查补全、跳转和错误诊断
 ./scripts/release.sh
 ```
 
-Both modes install clangd and headers to `~/.ascend-clangd/`. CANN headers are
-read from `/usr/local/Ascend/cann`; use `--cann-path` to change this.
+默认依次查找 `ASCEND_HOME_PATH`、`ASCEND_TOOLKIT_HOME`、`~/Ascend/cann`
+和 `/usr/local/Ascend/cann`。可以给安装、开发或测试脚本传入
+`--cann-path "$HOME/Ascend"` 或 `--cann-path "$HOME/Ascend/cann"`。
+
+## Installation
+
+Run **one** of the following from the Ascend C project you want to edit.
+Set `repo` to this repository's absolute path. Both modes install the binary,
+Clang resource headers and editor stubs in `~/.ascend-clangd/`. CANN headers
+stay in your local toolkit.
 
 ```bash
-# Local: configure the current project (.clangd and .vscode/settings.json).
-./install.sh --package dist/ascend-clangd-aarch64.tar.gz
+repo=/path/to/clangd-ascend
+package="$repo/dist/ascend-clangd-$(uname -m).tar.gz"
 
-# User: configure matching Ascend files across projects (~/.config/clangd/config.yaml).
-./install.sh --user --package dist/ascend-clangd-aarch64.tar.gz
+# Project mode applies Ascend C flags to all source files in this directory.
+"$repo/install.sh" --package "$package"
+
+# User mode applies to *.asc, *.ascend.* and files under the selected CANN SDK.
+"$repo/install.sh" --user --package "$package"
 ```
 
-The configuration files are overwritten. In user mode, set your editor's clangd
-path to `~/.ascend-clangd/bin/clangd`.
+Project mode writes `.clangd` and updates `.vscode/settings.json` (standard JSON).
+Use it for kernels in ordinary `.cpp` or `.h` files. User mode writes
+`~/.config/clangd/config.yaml` (or `$XDG_CONFIG_HOME/clangd/config.yaml`).
+Back up any existing clangd configuration before replacing it.
 
-In VS Code, press **Ctrl+Shift+P** and run **clangd: Restart language server**
-after installation.
+For user mode, point your editor at the **absolute** path to
+`~/.ascend-clangd/bin/clangd` and associate `*.asc` with C++. In VS Code use
+`clangd.path` and `files.associations`, then run **clangd: Restart language server**.
+
+To verify user mode outside the repository, run this from an Ascend C project.
+It opens an in-memory example, requests completion, follows the definition into
+the CANN SDK and checks that passing a pointer from the wrong address space fails.
+
+```bash
+python3 "$repo/scripts/test_lsp.py" --root "$PWD" \
+    --clangd "$HOME/.ascend-clangd/bin/clangd" --check-sdk
+```
 
 ## License
 
