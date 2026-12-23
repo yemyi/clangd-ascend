@@ -54,6 +54,37 @@ def check_tensor(client, root, check_sdk):
         raise RuntimeError("Expected an address space error at SetGlobalBuffer")
 
 
+def check_launch(client, root):
+    # The host-to-GM conversion is specific to launch arguments. In
+    # particular it must not relax the checks on device function calls.
+    path = root / "launch_checks.asc"
+    source = """\
+__global__ __vector__ void kernel(__gm__ int *p) {}
+__aicore__ void device(__gm__ int *p) {}
+__aicore__ void check_device(int *p) {
+    device(p); // error
+}
+void launch(int *p, const int *c, float *f, __ubuf__ int *u) {
+    kernel<<<1, nullptr, nullptr>>>(p);
+    kernel<<<1, nullptr, nullptr>>>(c); // error
+    kernel<<<1, nullptr, nullptr>>>(f); // error
+    kernel<<<1, nullptr, nullptr>>>(u); // error
+    kernel<<<"bad", nullptr, nullptr>>>(p); // error
+}
+"""
+    client.notify("textDocument/didOpen", {
+        "textDocument": {"uri": path.as_uri(), "languageId": "cpp", "version": 1, "text": source}
+    })
+    diagnostics = client.wait_for_diagnostics(file_path=path)
+    expected = {i for i, line in enumerate(source.splitlines()) if "// error" in line}
+    actual = {d["range"]["start"]["line"] for d in diagnostics[0]["diagnostics"]
+              if d["severity"] == 1}
+    if actual != expected:
+        raise RuntimeError("Unexpected kernel launch diagnostics\n" +
+                           "\n".join(format_diagnostics(diagnostics)))
+    print("PASS host pointer launch, element type, const and address space checks")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=PROJECT_DIR)
@@ -68,6 +99,7 @@ def main():
     try:
         client.initialize()
         check_tensor(client, root, args.check_sdk)
+        check_launch(client, root)
         client.shutdown()
     except Exception as exc:
         client.close()

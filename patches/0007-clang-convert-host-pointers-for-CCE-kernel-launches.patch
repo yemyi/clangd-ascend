@@ -1,0 +1,72 @@
+Subject: [PATCH] clang: accept host pointers for GM parameters in CCE kernel launches
+
+diff --git a/clang/lib/Sema/SemaExpr.cpp b/clang/lib/Sema/SemaExpr.cpp
+--- a/clang/lib/Sema/SemaExpr.cpp
++++ b/clang/lib/Sema/SemaExpr.cpp
+@@ -6776,6 +6776,55 @@
+              OverloadExpr, UnresolvedMemberExpr, UnaryOperator>(E);
+ }
+ 
++// A host launch passes ordinary device pointers to __gm__ parameters.
++// Change only the address space, keeping the argument's element type and
++// cv-qualifiers for normal overload resolution and initialization.
++static bool prepareCceLaunchArgs(Sema &S, Expr *Fn, MultiExprArg Args) {
++  const LangAS GM = getLangASFromTargetAS(1); // __gm__ in cce_stubs.h
++  auto *Lookup = dyn_cast<UnresolvedLookupExpr>(Fn->IgnoreParens());
++  const auto *Proto = Fn->getType()->getAs<FunctionProtoType>();
++  for (unsigned I = 0; I < Args.size(); ++I) {
++    Expr *Arg = Args[I];
++    if (!Arg->getType()->isPointerType() && !Arg->getType()->isArrayType())
++      continue;
++
++    auto TakesGM = [&](const FunctionProtoType *P) {
++      if (!P || I >= P->getNumParams())
++        return false;
++      QualType Param = P->getParamType(I);
++      return Param->isPointerType() &&
++             Param->getPointeeType().getAddressSpace() == GM;
++    };
++    if (Lookup) {
++      // Templates and overloads must see the conversion before deduction.
++      // Other overloads may have scalar parameters or fewer arguments.
++      if (!llvm::any_of(Lookup->decls(), [&](NamedDecl *D) {
++            auto *FD = D->getUnderlyingDecl()->getAsFunction();
++            return FD && TakesGM(FD->getType()->getAs<FunctionProtoType>());
++          }))
++        continue;
++    } else if (!TakesGM(Proto)) {
++      continue;
++    }
++
++    ExprResult Value = S.DefaultFunctionArrayLvalueConversion(Arg);
++    if (Value.isInvalid())
++      return true;
++    QualType Element = Value.get()->getType()->getPointeeType();
++    if (Element.isNull() || Element.getAddressSpace() != LangAS::Default ||
++        Element->isFunctionType())
++      continue;
++    QualType GMPtr =
++        S.Context.getPointerType(S.Context.getAddrSpaceQualType(Element, GM));
++    ExprResult Cast =
++        S.ImpCastExprToType(Value.get(), GMPtr, CK_AddressSpaceConversion);
++    if (Cast.isInvalid())
++      return true;
++    Args[I] = Cast.get();
++  }
++  return false;
++}
++
+ ExprResult Sema::BuildCallExpr(Scope *Scope, Expr *Fn, SourceLocation LParenLoc,
+                                MultiExprArg ArgExprs, SourceLocation RParenLoc,
+                                Expr *ExecConfig, bool IsExecConfig,
+@@ -6875,6 +6924,10 @@
+                                        AllowRecovery);
+     }
+   }
++
++  if (ExecConfig && getLangOpts().CceExt && !getLangOpts().CUDA &&
++      prepareCceLaunchArgs(*this, Fn, ArgExprs))
++    return ExprError();
+ 
+   // Check for overloaded calls.  This can happen even in C due to extensions.
+   if (Fn->getType() == Context.OverloadTy) {
